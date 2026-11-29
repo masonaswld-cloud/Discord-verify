@@ -4,6 +4,10 @@ require("dotenv").config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// =====================================
+// HOME PAGE
+// =====================================
+
 app.get("/", (req, res) => {
   res.send(`
 <!DOCTYPE html>
@@ -11,11 +15,8 @@ app.get("/", (req, res) => {
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Discord Verification</title>
-
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
@@ -47,10 +48,7 @@ app.get("/", (req, res) => {
       margin-bottom: 30px;
     }
 
-    h1 {
-      font-size: 28px;
-      margin: 10px 0;
-    }
+    h1 { font-size: 28px; margin: 10px 0; }
 
     p {
       color: #aaa;
@@ -77,32 +75,25 @@ app.get("/", (req, res) => {
     }
   </style>
 </head>
-
 <body>
   <div class="container">
-
     <div class="logo">✓</div>
-
     <h1>Discord Verification</h1>
-
     <p>
       Verify your Discord account to access<br>
       Natures Community.
     </p>
-
-    <a class="verify" href="/login">
-      Verify with Discord
-    </a>
-
-    <footer>
-      Secured by Natures Community
-    </footer>
-
+    <a class="verify" href="/login">Verify with Discord</a>
+    <footer>Secured by Natures Community</footer>
   </div>
 </body>
 </html>
   `);
 });
+
+// =====================================
+// DISCORD LOGIN
+// =====================================
 
 app.get("/login", (req, res) => {
   const params = new URLSearchParams({
@@ -116,6 +107,10 @@ app.get("/login", (req, res) => {
     `https://discord.com/oauth2/authorize?${params.toString()}`
   );
 });
+
+// =====================================
+// DISCORD CALLBACK
+// =====================================
 
 app.get("/callback", async (req, res) => {
   try {
@@ -172,14 +167,14 @@ app.get("/callback", async (req, res) => {
         ? user.username
         : `${user.username}#${user.discriminator}`;
 
-    // -----------------------------
+    // =====================================
     // ACCOUNT AGE
-    // -----------------------------
+    // =====================================
 
     const DISCORD_EPOCH = 1420070400000;
 
     const accountCreatedAt = new Date(
-      Number((BigInt(user.id) >> 22n)) + DISCORD_EPOCH
+      Number(BigInt(user.id) >> 22n) + DISCORD_EPOCH
     );
 
     const accountAgeDays = Math.floor(
@@ -187,40 +182,26 @@ app.get("/callback", async (req, res) => {
       (1000 * 60 * 60 * 24)
     );
 
-    // -----------------------------
+    // =====================================
     // ALT RISK ANALYSIS
-    // -----------------------------
+    // =====================================
 
     let riskScore = 0;
     let signals = [];
 
-    // Very new account
     if (accountAgeDays < 7) {
       riskScore += 70;
       signals.push("Account is less than 7 days old");
-    }
-
-    // New account
-    else if (accountAgeDays < 30) {
+    } else if (accountAgeDays < 30) {
       riskScore += 50;
       signals.push("Account is less than 30 days old");
-    }
-
-    // Recently created
-    else if (accountAgeDays < 90) {
+    } else if (accountAgeDays < 90) {
       riskScore += 30;
       signals.push("Account is less than 90 days old");
-    }
-
-    // Under 6 months
-    else if (accountAgeDays < 180) {
+    } else if (accountAgeDays < 180) {
       riskScore += 15;
       signals.push("Account is less than 180 days old");
     }
-
-    // -----------------------------
-    // USERNAME SIGNAL
-    // -----------------------------
 
     if (user.username.length <= 3) {
       riskScore += 10;
@@ -232,21 +213,16 @@ app.get("/callback", async (req, res) => {
       signals.push("Numbers-only username");
     }
 
-    // -----------------------------
-    // AVATAR SIGNAL
-    // -----------------------------
-
     if (!user.avatar) {
       riskScore += 5;
       signals.push("No Discord profile avatar");
     }
 
-    // Maximum score
     riskScore = Math.min(riskScore, 100);
 
-    // -----------------------------
+    // =====================================
     // RISK LEVEL
-    // -----------------------------
+    // =====================================
 
     let riskLevel = "LOW";
     let riskEmoji = "🟢";
@@ -258,18 +234,67 @@ app.get("/callback", async (req, res) => {
       riskEmoji = "🔴";
       warning = "⚠️ POSSIBLE ALT ACCOUNT";
       riskMessage = "Multiple account-risk signals were detected.";
-    }
-
-    else if (riskScore >= 40) {
+    } else if (riskScore >= 40) {
       riskLevel = "MEDIUM";
       riskEmoji = "🟡";
       warning = "⚠️ UNUSUAL ACCOUNT";
       riskMessage = "Some account-risk signals were detected.";
     }
 
-    // -----------------------------
+    // =====================================
+    // BOTGHOST WEBHOOK
+    // =====================================
+
+    try {
+      if (
+        process.env.BOTGHOST_WEBHOOK &&
+        process.env.BOTGHOST_API_KEY
+      ) {
+        const botghostResponse = await fetch(
+          process.env.BOTGHOST_WEBHOOK,
+          {
+            method: "POST",
+            headers: {
+              "Authorization": process.env.BOTGHOST_API_KEY,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              variables: [
+                {
+                  name: "message",
+                  variable: "{event_message}",
+                  value:
+                    `Verified: ${username} | ` +
+                    `Discord ID: ${user.id} | ` +
+                    `Risk: ${riskLevel} (${riskScore}/100) | ` +
+                    `Account age: ${accountAgeDays} days`
+                }
+              ]
+            })
+          }
+        );
+
+        const botghostText = await botghostResponse.text();
+
+        console.log(
+          "BotGhost webhook status:",
+          botghostResponse.status,
+          botghostText
+        );
+
+        if (!botghostResponse.ok) {
+          console.error("BotGhost webhook request failed.");
+        }
+      } else {
+        console.log("BotGhost environment variables are missing.");
+      }
+    } catch (error) {
+      console.error("BotGhost webhook error:", error);
+    }
+
+    // =====================================
     // SIGNAL LIST
-    // -----------------------------
+    // =====================================
 
     let signalHTML = "";
 
@@ -287,9 +312,9 @@ app.get("/callback", async (req, res) => {
       `).join("");
     }
 
-    // -----------------------------
-    // PAGE
-    // -----------------------------
+    // =====================================
+    // VERIFICATION COMPLETE PAGE
+    // =====================================
 
     res.send(`
 <!DOCTYPE html>
@@ -299,9 +324,7 @@ app.get("/callback", async (req, res) => {
   <title>Verification Complete</title>
 
   <style>
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
@@ -334,10 +357,7 @@ app.get("/callback", async (req, res) => {
       box-shadow: 0 0 35px rgba(32, 199, 122, 0.25);
     }
 
-    h1 {
-      font-size: 30px;
-      margin: 0 0 15px;
-    }
+    h1 { font-size: 30px; margin: 0 0 15px; }
 
     .username {
       font-size: 20px;
@@ -388,9 +408,7 @@ app.get("/callback", async (req, res) => {
       margin: 7px 0;
     }
 
-    .good {
-      color: #20c77a;
-    }
+    .good { color: #20c77a; }
 
     .notice {
       color: #777;
@@ -409,7 +427,6 @@ app.get("/callback", async (req, res) => {
 </head>
 
 <body>
-
   <div class="container">
 
     <div class="check">✓</div>
@@ -444,7 +461,6 @@ app.get("/callback", async (req, res) => {
 
     <div class="signals">
       <strong>Signals detected: ${signals.length}</strong>
-
       ${signalHTML}
     </div>
 
@@ -452,12 +468,9 @@ app.get("/callback", async (req, res) => {
       This score is an account-risk estimate, not proof that an account is an alt.
     </div>
 
-    <footer>
-      Natures Community
-    </footer>
+    <footer>Natures Community</footer>
 
   </div>
-
 </body>
 </html>
     `);
@@ -467,6 +480,10 @@ app.get("/callback", async (req, res) => {
     res.status(500).send("Verification failed.");
   }
 });
+
+// =====================================
+// START SERVER
+// =====================================
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
