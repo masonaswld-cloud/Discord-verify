@@ -241,4 +241,39 @@ app.get("/callback", async (req, res) => {
 </head>
 
 <body>
-  <div class="container
+  <div class="container">
+
+    <div class="check">✓</div>
+
+    <h1>You're in!</h1>
+
+    <div class="username">
+      ${username}
+    </div>
+
+    <div class="success">
+      Verification successful
+    </div>
+
+    <div class="sub">
+      Your Discord account has been verified.
+    </div>
+
+    <footer>
+      Natures Community
+    </footer>
+
+  </div>
+</body>
+</html>
+    `);
+
+  } catch (error) {
+    console.error("Callback error:", error);
+    res.status(500).send("Verification failed.");
+  }
+});
+
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
