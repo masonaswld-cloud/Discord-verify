@@ -125,6 +125,7 @@ app.get("/callback", async (req, res) => {
       return res.status(400).send("Missing Discord authorization code.");
     }
 
+    // Exchange OAuth code for access token
     const tokenResponse = await fetch(
       "https://discord.com/api/oauth2/token",
       {
@@ -149,6 +150,7 @@ app.get("/callback", async (req, res) => {
       return res.status(400).send("Discord authorization failed.");
     }
 
+    // Get Discord user
     const userResponse = await fetch(
       "https://discord.com/api/users/@me",
       {
@@ -170,8 +172,7 @@ app.get("/callback", async (req, res) => {
         ? user.username
         : `${user.username}#${user.discriminator}`;
 
-    // Discord user IDs are Snowflakes.
-    // The timestamp is stored inside the ID.
+    // Calculate Discord account age
     const DISCORD_EPOCH = 1420070400000;
 
     const accountCreatedAt = new Date(
@@ -183,20 +184,44 @@ app.get("/callback", async (req, res) => {
       (1000 * 60 * 60 * 24)
     );
 
-    // Simple risk score.
-    // Higher score = more suspicious.
-    let riskScore = 0;
+    // -----------------------------
+    // ALT ACCOUNT RISK CHECK
+    // -----------------------------
 
+    let riskScore = 0;
+    let signals = [];
+
+    // Account age
     if (accountAgeDays < 7) {
       riskScore += 70;
+      signals.push("Very new Discord account");
     } else if (accountAgeDays < 30) {
       riskScore += 50;
+      signals.push("New Discord account");
     } else if (accountAgeDays < 90) {
       riskScore += 30;
+      signals.push("Recently created account");
     } else if (accountAgeDays < 180) {
       riskScore += 15;
+      signals.push("Account is under 6 months old");
     }
 
+    // Username length
+    if (user.username.length <= 3) {
+      riskScore += 10;
+      signals.push("Very short username");
+    }
+
+    // Numbers-only username
+    if (/^[0-9]+$/.test(user.username)) {
+      riskScore += 10;
+      signals.push("Numbers-only username");
+    }
+
+    // Cap score
+    riskScore = Math.min(riskScore, 100);
+
+    // Risk level
     let riskLevel = "LOW";
     let riskEmoji = "🟢";
     let riskMessage = "No strong alt-account signals detected.";
@@ -210,6 +235,8 @@ app.get("/callback", async (req, res) => {
       riskEmoji = "🟡";
       riskMessage = "This account has some unusual signals.";
     }
+
+    const signalCount = signals.length;
 
     res.send(`
 <!DOCTYPE html>
@@ -283,6 +310,7 @@ app.get("/callback", async (req, res) => {
       color: #999;
       font-size: 15px;
       margin-top: 8px;
+      max-width: 350px;
     }
 
     footer {
@@ -319,6 +347,10 @@ app.get("/callback", async (req, res) => {
 
     <div class="sub">
       Account age: ${accountAgeDays} days
+    </div>
+
+    <div class="sub">
+      Signals detected: ${signalCount}
     </div>
 
     <div class="sub">
