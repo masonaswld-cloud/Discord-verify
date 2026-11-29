@@ -69,10 +69,6 @@ app.get("/", (req, res) => {
       display: inline-block;
     }
 
-    .verify:hover {
-      opacity: 0.9;
-    }
-
     footer {
       position: fixed;
       bottom: 20px;
@@ -121,10 +117,128 @@ app.get("/login", (req, res) => {
   );
 });
 
-app.get("/callback", (req, res) => {
-  res.send("Discord callback received.");
-});
+app.get("/callback", async (req, res) => {
+  try {
+    const code = req.query.code;
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-});
+    if (!code) {
+      return res.status(400).send("Missing Discord authorization code.");
+    }
+
+    const tokenResponse = await fetch("https://discord.com/api/oauth2/token", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      body: new URLSearchParams({
+        client_id: process.env.CLIENT_ID,
+        client_secret: process.env.CLIENT_SECRET,
+        grant_type: "authorization_code",
+        code: code,
+        redirect_uri: process.env.REDIRECT_URI
+      })
+    });
+
+    const tokenData = await tokenResponse.json();
+
+    if (!tokenResponse.ok) {
+      console.error("Discord token error:", tokenData);
+      return res.status(400).send("Discord authorization failed.");
+    }
+
+    const userResponse = await fetch("https://discord.com/api/users/@me", {
+      headers: {
+        Authorization: `Bearer ${tokenData.access_token}`
+      }
+    });
+
+    const user = await userResponse.json();
+
+    if (!userResponse.ok) {
+      console.error("Discord user error:", user);
+      return res.status(400).send("Could not retrieve Discord account.");
+    }
+
+    const username = user.discriminator === "0"
+      ? user.username
+      : `${user.username}#${user.discriminator}`;
+
+    res.send(`
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verification Complete</title>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0d0d0f;
+      color: white;
+      font-family: Arial, sans-serif;
+    }
+
+    .container {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      padding: 25px;
+    }
+
+    .check {
+      width: 100px;
+      height: 100px;
+      border-radius: 50%;
+      background: #20c77a;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 48px;
+      margin-bottom: 30px;
+      box-shadow: 0 0 35px rgba(32, 199, 122, 0.25);
+    }
+
+    h1 {
+      font-size: 30px;
+      margin: 0 0 15px;
+    }
+
+    .username {
+      color: #fff;
+      font-size: 20px;
+      font-weight: bold;
+      margin: 8px 0;
+    }
+
+    .success {
+      color: #20c77a;
+      font-size: 18px;
+      font-weight: bold;
+      margin-top: 25px;
+    }
+
+    .sub {
+      color: #999;
+      font-size: 15px;
+      margin-top: 8px;
+    }
+
+    footer {
+      position: fixed;
+      bottom: 20px;
+      color: #666;
+      font-size: 14px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container
