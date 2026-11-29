@@ -125,19 +125,22 @@ app.get("/callback", async (req, res) => {
       return res.status(400).send("Missing Discord authorization code.");
     }
 
-    const tokenResponse = await fetch("https://discord.com/api/oauth2/token", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded"
-      },
-      body: new URLSearchParams({
-        client_id: process.env.CLIENT_ID,
-        client_secret: process.env.CLIENT_SECRET,
-        grant_type: "authorization_code",
-        code: code,
-        redirect_uri: process.env.REDIRECT_URI
-      })
-    });
+    const tokenResponse = await fetch(
+      "https://discord.com/api/oauth2/token",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        body: new URLSearchParams({
+          client_id: process.env.CLIENT_ID,
+          client_secret: process.env.CLIENT_SECRET,
+          grant_type: "authorization_code",
+          code: code,
+          redirect_uri: process.env.REDIRECT_URI
+        })
+      }
+    );
 
     const tokenData = await tokenResponse.json();
 
@@ -146,11 +149,14 @@ app.get("/callback", async (req, res) => {
       return res.status(400).send("Discord authorization failed.");
     }
 
-    const userResponse = await fetch("https://discord.com/api/users/@me", {
-      headers: {
-        Authorization: `Bearer ${tokenData.access_token}`
+    const userResponse = await fetch(
+      "https://discord.com/api/users/@me",
+      {
+        headers: {
+          Authorization: `Bearer ${tokenData.access_token}`
+        }
       }
-    });
+    );
 
     const user = await userResponse.json();
 
@@ -159,9 +165,51 @@ app.get("/callback", async (req, res) => {
       return res.status(400).send("Could not retrieve Discord account.");
     }
 
-    const username = user.discriminator === "0"
-      ? user.username
-      : `${user.username}#${user.discriminator}`;
+    const username =
+      user.discriminator === "0"
+        ? user.username
+        : `${user.username}#${user.discriminator}`;
+
+    // Discord user IDs are Snowflakes.
+    // The timestamp is stored inside the ID.
+    const DISCORD_EPOCH = 1420070400000;
+
+    const accountCreatedAt = new Date(
+      Number((BigInt(user.id) >> 22n)) + DISCORD_EPOCH
+    );
+
+    const accountAgeDays = Math.floor(
+      (Date.now() - accountCreatedAt.getTime()) /
+      (1000 * 60 * 60 * 24)
+    );
+
+    // Simple risk score.
+    // Higher score = more suspicious.
+    let riskScore = 0;
+
+    if (accountAgeDays < 7) {
+      riskScore += 70;
+    } else if (accountAgeDays < 30) {
+      riskScore += 50;
+    } else if (accountAgeDays < 90) {
+      riskScore += 30;
+    } else if (accountAgeDays < 180) {
+      riskScore += 15;
+    }
+
+    let riskLevel = "LOW";
+    let riskEmoji = "🟢";
+    let riskMessage = "No strong alt-account signals detected.";
+
+    if (riskScore >= 70) {
+      riskLevel = "HIGH";
+      riskEmoji = "🔴";
+      riskMessage = "This account has strong alt-account signals.";
+    } else if (riskScore >= 40) {
+      riskLevel = "MEDIUM";
+      riskEmoji = "🟡";
+      riskMessage = "This account has some unusual signals.";
+    }
 
     res.send(`
 <!DOCTYPE html>
@@ -225,6 +273,12 @@ app.get("/callback", async (req, res) => {
       margin-top: 25px;
     }
 
+    .risk {
+      margin-top: 25px;
+      font-size: 18px;
+      font-weight: bold;
+    }
+
     .sub {
       color: #999;
       font-size: 15px;
@@ -255,8 +309,20 @@ app.get("/callback", async (req, res) => {
       Verification successful
     </div>
 
+    <div class="risk">
+      ${riskEmoji} Account risk: ${riskLevel}
+    </div>
+
     <div class="sub">
-      Your Discord account has been verified.
+      Risk score: ${riskScore}/100
+    </div>
+
+    <div class="sub">
+      Account age: ${accountAgeDays} days
+    </div>
+
+    <div class="sub">
+      ${riskMessage}
     </div>
 
     <footer>
