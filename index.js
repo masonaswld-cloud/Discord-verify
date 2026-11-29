@@ -125,6 +125,7 @@ app.get("/callback", async (req, res) => {
       return res.status(400).send("Missing Discord authorization code.");
     }
 
+    // Exchange OAuth code for access token
     const tokenResponse = await fetch(
       "https://discord.com/api/oauth2/token",
       {
@@ -149,6 +150,7 @@ app.get("/callback", async (req, res) => {
       return res.status(400).send("Discord authorization failed.");
     }
 
+    // Get Discord user
     const userResponse = await fetch(
       "https://discord.com/api/users/@me",
       {
@@ -170,7 +172,10 @@ app.get("/callback", async (req, res) => {
         ? user.username
         : `${user.username}#${user.discriminator}`;
 
-    // Discord account creation date
+    // -----------------------------
+    // ACCOUNT AGE
+    // -----------------------------
+
     const DISCORD_EPOCH = 1420070400000;
 
     const accountCreatedAt = new Date(
@@ -183,39 +188,60 @@ app.get("/callback", async (req, res) => {
     );
 
     // -----------------------------
-    // ALT RISK CHECK
+    // ALT RISK ANALYSIS
     // -----------------------------
 
     let riskScore = 0;
     let signals = [];
 
-    // Account age
+    // Very new account
     if (accountAgeDays < 7) {
       riskScore += 70;
       signals.push("Account is less than 7 days old");
-    } else if (accountAgeDays < 30) {
+    }
+
+    // New account
+    else if (accountAgeDays < 30) {
       riskScore += 50;
       signals.push("Account is less than 30 days old");
-    } else if (accountAgeDays < 90) {
+    }
+
+    // Recently created
+    else if (accountAgeDays < 90) {
       riskScore += 30;
       signals.push("Account is less than 90 days old");
-    } else if (accountAgeDays < 180) {
+    }
+
+    // Under 6 months
+    else if (accountAgeDays < 180) {
       riskScore += 15;
       signals.push("Account is less than 180 days old");
     }
 
-    // Username
+    // -----------------------------
+    // USERNAME SIGNAL
+    // -----------------------------
+
     if (user.username.length <= 3) {
       riskScore += 10;
       signals.push("Very short username");
     }
 
-    // Numbers-only username
     if (/^[0-9]+$/.test(user.username)) {
       riskScore += 10;
       signals.push("Numbers-only username");
     }
 
+    // -----------------------------
+    // AVATAR SIGNAL
+    // -----------------------------
+
+    if (!user.avatar) {
+      riskScore += 5;
+      signals.push("No Discord profile avatar");
+    }
+
+    // Maximum score
     riskScore = Math.min(riskScore, 100);
 
     // -----------------------------
@@ -224,20 +250,46 @@ app.get("/callback", async (req, res) => {
 
     let riskLevel = "LOW";
     let riskEmoji = "🟢";
-    let riskMessage = "No strong alt-account signals detected.";
     let warning = "";
+    let riskMessage = "No strong alt-account signals detected.";
 
     if (riskScore >= 70) {
       riskLevel = "HIGH";
       riskEmoji = "🔴";
       warning = "⚠️ POSSIBLE ALT ACCOUNT";
       riskMessage = "Multiple account-risk signals were detected.";
-    } else if (riskScore >= 40) {
+    }
+
+    else if (riskScore >= 40) {
       riskLevel = "MEDIUM";
       riskEmoji = "🟡";
       warning = "⚠️ UNUSUAL ACCOUNT";
       riskMessage = "Some account-risk signals were detected.";
     }
+
+    // -----------------------------
+    // SIGNAL LIST
+    // -----------------------------
+
+    let signalHTML = "";
+
+    if (signals.length === 0) {
+      signalHTML = `
+        <div class="signal good">
+          ✓ No risk signals detected
+        </div>
+      `;
+    } else {
+      signalHTML = signals.map(signal => `
+        <div class="signal">
+          • ${signal}
+        </div>
+      `).join("");
+    }
+
+    // -----------------------------
+    // PAGE
+    // -----------------------------
 
     res.send(`
 <!DOCTYPE html>
@@ -317,6 +369,33 @@ app.get("/callback", async (req, res) => {
       color: #999;
       font-size: 15px;
       margin-top: 8px;
+      max-width: 360px;
+    }
+
+    .signals {
+      width: 100%;
+      max-width: 360px;
+      margin-top: 20px;
+      text-align: left;
+      background: #151519;
+      border-radius: 12px;
+      padding: 15px;
+    }
+
+    .signal {
+      color: #ccc;
+      font-size: 14px;
+      margin: 7px 0;
+    }
+
+    .good {
+      color: #20c77a;
+    }
+
+    .notice {
+      color: #777;
+      font-size: 12px;
+      margin-top: 18px;
       max-width: 350px;
     }
 
@@ -330,6 +409,7 @@ app.get("/callback", async (req, res) => {
 </head>
 
 <body>
+
   <div class="container">
 
     <div class="check">✓</div>
@@ -344,7 +424,11 @@ app.get("/callback", async (req, res) => {
       Verification successful
     </div>
 
-    ${warning ? `<div class="warning">${warning}</div>` : ""}
+    ${warning ? `
+      <div class="warning">
+        ${warning}
+      </div>
+    ` : ""}
 
     <div class="risk">
       ${riskEmoji} Account risk: ${riskLevel}
@@ -358,8 +442,14 @@ app.get("/callback", async (req, res) => {
       Account age: ${accountAgeDays} days
     </div>
 
-    <div class="sub">
-      ${riskMessage}
+    <div class="signals">
+      <strong>Signals detected: ${signals.length}</strong>
+
+      ${signalHTML}
+    </div>
+
+    <div class="notice">
+      This score is an account-risk estimate, not proof that an account is an alt.
     </div>
 
     <footer>
@@ -367,6 +457,7 @@ app.get("/callback", async (req, res) => {
     </footer>
 
   </div>
+
 </body>
 </html>
     `);
