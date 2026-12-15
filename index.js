@@ -128,7 +128,11 @@ footer {
 // =====================================
 
 app.get("/login", (req, res) => {
-  if (!process.env.CLIENT_ID || !process.env.REDIRECT_URI) {
+  if (
+    !process.env.CLIENT_ID ||
+    !process.env.CLIENT_SECRET ||
+    !process.env.REDIRECT_URI
+  ) {
     return res.status(500).send("Discord configuration is missing.");
   }
 
@@ -193,7 +197,7 @@ app.get("/callback", async (req, res) => {
     }
 
     // =====================================
-    // EXCHANGE DISCORD TOKEN
+    // DISCORD TOKEN
     // =====================================
 
     const tokenResponse = await fetch(
@@ -252,8 +256,7 @@ app.get("/callback", async (req, res) => {
     );
 
     const accountAgeDays = Math.floor(
-      (Date.now() - accountCreatedAt.getTime()) /
-      86400000
+      (Date.now() - accountCreatedAt.getTime()) / 86400000
     );
 
     // =====================================
@@ -313,6 +316,52 @@ app.get("/callback", async (req, res) => {
     }
 
     // =====================================
+    // SAVE TO SUPABASE
+    // =====================================
+
+    if (
+      process.env.SUPABASE_URL &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY
+    ) {
+      try {
+        const databaseResponse = await fetch(
+          `${process.env.SUPABASE_URL}/rest/v1/verification_records`,
+          {
+            method: "POST",
+            headers: {
+              "apikey": process.env.SUPABASE_SERVICE_ROLE_KEY,
+              "Authorization": `Bearer ${process.env.SUPABASE_SERVICE_ROLE_KEY}`,
+              "Content-Type": "application/json",
+              "Prefer": "return=minimal"
+            },
+            body: JSON.stringify({
+              discord_id: user.id,
+              username,
+              account_age_days: accountAgeDays,
+              risk_score: riskScore,
+              risk_level: riskLevel,
+              signals
+            })
+          }
+        );
+
+        if (!databaseResponse.ok) {
+          console.error(
+            "Supabase error:",
+            await databaseResponse.text()
+          );
+        } else {
+          console.log("Verification saved to Supabase!");
+        }
+
+      } catch (error) {
+        console.error("Database error:", error);
+      }
+    } else {
+      console.error("Supabase environment variables are missing.");
+    }
+
+    // =====================================
     // BOTGHOST WEBHOOK
     // =====================================
 
@@ -356,7 +405,7 @@ app.get("/callback", async (req, res) => {
     }
 
     // =====================================
-    // SIGNAL HTML
+    // SIGNAL LIST
     // =====================================
 
     const signalHTML = signals.length === 0
@@ -375,7 +424,6 @@ app.get("/callback", async (req, res) => {
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verification Complete</title>
-
 <style>
 * { box-sizing: border-box; }
 
@@ -472,7 +520,6 @@ footer {
 }
 </style>
 </head>
-
 <body>
 <div class="container">
 
